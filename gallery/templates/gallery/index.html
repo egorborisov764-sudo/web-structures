@@ -1,0 +1,187 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Storage</title>
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+    <link rel="stylesheet" href="{% static 'gallery/style.css' %}">
+</head>
+<body>
+    <header style="padding: 20px; max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center;">
+        <h1>{{ page_title }}</h1>
+        <nav>
+            <a href="{% url 'upload' %}" class="btn" style="background-color: #28a745;">+ Загрузить модель</a>
+        </nav>
+    </header>
+
+    <div class="toolbar">
+        <form action="{% url 'home' %}" method="get" style="display: flex; width: 100%; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <!-- Поиск -->
+            <input type="text" name="q" class="search-input" placeholder="Найти..." 
+                   value="{{ search_query|default:'' }}">
+
+            <!-- Сортировка -->
+            <select name="ordering" class="sort-select" onchange="this.form.submit()">
+                <option value="new" {% if ordering == 'new' %}selected{% endif %}>Сначала новые</option>
+                <option value="old" {% if ordering == 'old' %}selected{% endif %}>Сначала старые</option>
+                <option value="name" {% if ordering == 'name' %}selected{% endif %}>По имени (А-Я)</option>
+            </select>
+
+            <!-- ФИЛЬТР ПО ДАТЕ -->
+            <select name="days" class="date-select" onchange="this.form.submit()">
+                <option value="">Все время</option>
+                <option value="1" {% if days_filter == '1' %}selected{% endif %}>Только сегодня</option>
+                <option value="7" {% if days_filter == '7' %}selected{% endif %}>За неделю</option>
+                <option value="30" {% if days_filter == '30' %}selected{% endif %}>За месяц</option>
+            </select>
+
+            <button type="submit" class="search-btn">Применить</button>
+
+            <!-- Сброс фильтров -->
+            {% if search_query or ordering != 'new' or days_filter %}
+                <a href="{% url 'home' %}" class="reset-link">✖ Сбросить</a>
+            {% endif %}
+        </form>
+    </div>
+
+    <main style="max-width: 1200px; margin: 0 auto;">
+        <!-- ✅ УЛУЧШЕННЫЙ БЛОК СООБЩЕНИЙ (НОВЫЙ) -->
+        {% if messages %}
+        <div class="messages-container" style="margin-bottom: 20px;">
+            {% for message in messages %}
+            <div class="message 
+                {% if message.tags == 'success' %}message-success
+                {% elif message.tags == 'error' %}message-error
+                {% elif message.tags == 'warning' %}message-warning
+                {% else %}message-info{% endif %}"
+                style="
+                    padding: 15px 20px; 
+                    margin-bottom: 10px; 
+                    border-radius: 8px; 
+                    border-left: 5px solid;
+                    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+                    animation: slideIn 0.3s ease-out;
+                ">
+                <span class="message-icon">
+                    {% if message.tags == 'success' %}✅
+                    {% elif message.tags == 'error' %}❌
+                    {% elif message.tags == 'warning' %}⚠️
+                    {% else %}ℹ️{% endif %}
+                </span>
+                <span class="message-text">{{ message|safe }}</span>
+                <button class="message-close" onclick="this.parentElement.style.display='none'">&times;</button>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+
+        <!-- Информация о количестве результатов -->
+        {% if total_count %}
+        <div style="text-align: center; margin-bottom: 20px; color: #666; font-size: 14px;">
+            Найдено: <strong>{{ total_count }}</strong> {{ total_count|pluralize:"модель,модели,моделей" }}
+            {% if days_filter %}за последние {{ days_filter }} {{ days_filter|pluralize:"день,дня,дней" }}{% endif %}
+            {% if search_query %}по запросу «{{ search_query }}»{% endif %}
+        </div>
+        {% endif %}
+
+        <!-- Галерея -->
+        <div class="gallery-grid">
+            {% for asset in page_obj %}
+                <div class="asset-card">
+                    <div class="card-preview js-load-3d" id="model-container-{{ asset.id }}" 
+                         data-url="{{ asset.file.url }}"
+                         {% if asset.image %} style="background-image: url('{{ asset.image.url }}');" {% endif %}>
+                        {% if asset.image %}<div class="play-btn">▶</div>{% else %}<span>🎲</span>{% endif %}
+                    </div>
+                    <div class="card-info">
+                        <h3 class="card-title">{{ asset.title }}</h3>
+                        <div class="card-meta">
+                            <span>📅 {{ asset.created_at|date:"d M Y H:i" }}</span>
+                            {% if asset.file %}<span style="float: right;">💾 {{ asset.file.size|filesizeformat }}</span>{% endif %}
+                        </div>
+                        <a href="{{ asset.file.url }}" class="btn" download style="width: 100%; text-align: center;">Скачать .glb</a>
+                    </div>
+                </div>
+            {% empty %}
+                <p style="text-align: center; grid-column: 1 / -1; padding: 40px; color: #666;">
+                    Ничего не найдено{% if search_query %} по запросу «{{ search_query }}»{% endif %}.
+                </p>
+            {% endfor %}
+        </div>
+
+        <!-- ПАГИНАЦИЯ -->
+        {% if page_obj.has_other_pages %}
+        <div style="text-align: center; margin-top: 40px; display: flex; justify-content: center; gap: 10px; align-items: center;">
+            {% if page_obj.has_previous %}
+                <a href="?page={{ page_obj.previous_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if ordering %}&ordering={{ ordering }}{% endif %}{% if days_filter %}&days={{ days_filter }}{% endif %}" class="btn">← Назад</a>
+            {% endif %}
+
+            <span style="font-weight: bold;">Страница {{ page_obj.number }} из {{ page_obj.paginator.num_pages }}</span>
+
+            {% if page_obj.has_next %}
+                <a href="?page={{ page_obj.next_page_number }}{% if search_query %}&q={{ search_query }}{% endif %}{% if ordering %}&ordering={{ ordering }}{% endif %}{% if days_filter %}&days={{ days_filter }}{% endif %}" class="btn">Вперед →</a>
+            {% endif %}
+        </div>
+        {% endif %}
+    </main>
+
+    <footer style="text-align: center; margin-top: 50px; padding: 30px; color: #888;">
+        <p>&copy; 2024 Web Structures Course</p>
+    </footer>
+
+    <style>
+    /* Стили для сообщений */
+    .message-success {
+        background: linear-gradient(135deg, #d4edda 0%, #c3e6cb 100%);
+        border-left-color: #28a745; color: #155724;
+    }
+    .message-error {
+        background: linear-gradient(135deg, #f8d7da 0%, #f5c6cb 100%);
+        border-left-color: #dc3545; color: #721c24;
+    }
+    .message-warning {
+        background: linear-gradient(135deg, #fff3cd 0%, #ffeaa7 100%);
+        border-left-color: #ffc107; color: #856404;
+    }
+    .message-info {
+        background: linear-gradient(135deg, #d1ecf1 0%, #bee5eb 100%);
+        border-left-color: #17a2b8; color: #0c5460;
+    }
+    .message-icon { font-size: 18px; margin-right: 10px; }
+    .message-close {
+        background: none; border: none; 
+        font-size: 20px; cursor: pointer; 
+        float: right; color: inherit; padding: 0 5px;
+    }
+    .message-close:hover { opacity: 0.7; }
+    
+    @keyframes slideIn {
+        from { opacity: 0; transform: translateY(-20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+    </style>
+
+    <script type="module">
+        import { loadModel } from "{% static 'gallery/js/viewer.js' %}";
+        const containers = document.querySelectorAll('.js-load-3d');
+        containers.forEach(container => {
+            container.addEventListener('click', function() {
+                if (this.querySelector('canvas')) return;
+                this.innerHTML = '';
+                const id = this.id;
+                const url = this.dataset.url;
+                if (url) loadModel(id, url);
+            });
+        });
+    </script>
+</body>
+</html>
